@@ -37,11 +37,11 @@
   "author": "codz-dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pradeep817/codz.git"
+    "url": "git+https://github.com/codzdev5/codz.git"
   },
-  "homepage": "https://github.com/pradeep817/codz#readme",
+  "homepage": "https://github.com/codzdev5/codz#readme",
   "bugs": {
-    "url": "https://github.com/pradeep817/codz/issues"
+    "url": "https://github.com/codzdev5/codz/issues"
   },
   "keywords": [
     "cli",
