@@ -270,6 +270,24 @@ Run it again after adding or removing files.
 
 Accepts the change options.
 
+### `codz cleanup [files...] [--check]`
+
+Remove unused assets and strings, and move hardcoded text into a strings class.
+
+Lists unused assets and asks before removing them; they go to .codz/trash/ so any can be put back. Then shows the hardcoded text in screens, and the unused entries of the strings class, each as a diff to confirm.
+
+A project with locale files keeps them: text goes in the way codz locale extract does it. Otherwise into a strings class, in an existing app_strings.dart or strings.ts or the constants folder: Text(AppStrings.save) in Flutter, {strings.save} in React, React Native and Next.js. Android uses strings.xml. Flutter text with values becomes a method: Text(AppStrings.hiName(user.name)).
+
+Assets under a path the code builds at runtime ('assets/icons/$name.png') are kept and listed as maybe used.
+
+--check changes nothing and exits 1 when there are unused assets or strings or hardcoded text: for CI.
+
+| Option | |
+| --- | --- |
+| `--check` | Report drift without writing; exit 1 when out of sync |
+
+Accepts the change options.
+
 ### `codz env add <name> --base-url <url>`
 
 Add an API environment (staging, qa, ...) the app can run against.

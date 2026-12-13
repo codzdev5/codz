@@ -54,19 +54,31 @@ function names(files: string[], rel: (f: string) => string, reserved: Set<string
   return out;
 }
 
-/** Assets no source file mentions (by path, file name or generated name). */
-function unused(root: string, files: string[], nameOf: Map<string, string>, sources: string[], generatedFile: string): string[] {
+/** Path prefixes code builds asset names from: 'assets/icons/$name.png', `/img/${id}.png`, 'assets/flags/' + code. */
+export function dynamicPrefixes(texts: string): string[] {
+  return [...texts.matchAll(/['"`]\/?([\w.\-/]*\/[\w.\-]*)(?:\$\{?[A-Za-z_]|['"`]\s*\+)/g)].map((m) => m[1]).filter((x) => x.length >= 3);
+}
+
+/** Assets no source file mentions (by path, file name or generated name); those under a built path are only maybe unused. */
+function unused(root: string, files: string[], nameOf: Map<string, string>, sources: string[], generatedFile: string): { idle: string[]; maybe: string[] } {
   const texts = sources.filter((f) => f !== generatedFile).map((f) => readText(join(root, f)) ?? '').join('\n');
-  return files.filter((f) => {
+  const prefixes = dynamicPrefixes(texts);
+  const none = files.filter((f) => {
     const n = nameOf.get(f);
     return !texts.includes(posix.basename(f)) && !(n && new RegExp(`\\.${n}\\b`).test(texts));
   });
+  const maybe = none.filter((f) => prefixes.some((x) => f.includes(x)));
+  return { idle: none.filter((f) => !maybe.includes(f)), maybe };
 }
 
 interface Plan {
   files: Map<string, string>;
   summary: string[];
   warnings: string[];
+  /** Asset files no code uses (codz cleanup offers to remove them). */
+  idle: string[];
+  /** Not named anywhere, but under a path the code builds at runtime: kept. */
+  maybe: string[];
 }
 
 // ---------- Flutter ----------
@@ -168,7 +180,9 @@ function planFlutter(root: string, map: ProjectMap, p: Plan): void {
     p.summary.push('Update pubspec.yaml: every asset folder' + (families.size ? ' and font family' : ''));
   }
   if (usage.length || families.size) p.summary.push(`Use them: ${usage.length ? `Image.asset(${usage[0]})` : ''}${usage.length && families.size ? ', ' : ''}${families.size ? `TextStyle(fontFamily: AppFonts.${identifier([...families.keys()].sort()[0], DART_RESERVED)})` : ''}`);
-  const idle = unused(root, others, nameOf, walk(root, 'lib', { exts: ['.dart'] }), file);
+  const { idle, maybe } = unused(root, others, nameOf, walk(root, 'lib', { exts: ['.dart'] }), file);
+  p.idle.push(...idle);
+  p.maybe.push(...maybe);
   if (idle.length) p.warnings.push(`Not used anywhere in lib/ (${idle.length}): ${idle.slice(0, 10).join(', ')}${idle.length > 10 ? ', …' : ''}`);
 }
 
@@ -202,7 +216,9 @@ function planRn(root: string, map: ProjectMap, p: Plan): void {
   const first = [...groups].sort()[0];
   p.summary.push(`Use them: <Image source={${identifier(first[0], TS_RESERVED)}.${nameOf.get(first[1][0])}} />`);
   const sources = [src, 'app'].flatMap((d) => walk(root, d, { exts: ['.ts', '.tsx', '.js', '.jsx'] }));
-  const idle = unused(root, files, nameOf, sources, file);
+  const { idle, maybe } = unused(root, files, nameOf, sources, file);
+  p.idle.push(...idle);
+  p.maybe.push(...maybe);
   if (idle.length) p.warnings.push(`Not used anywhere (${idle.length}): ${idle.slice(0, 10).join(', ')}${idle.length > 10 ? ', …' : ''}`);
 }
 
@@ -238,7 +254,9 @@ function planWeb(root: string, map: ProjectMap, vite: boolean, p: Plan): void {
   }
   if (pub.length) p.summary.push(`Use them: <img src={publicFiles.${nameOf.get(pub[0])}} alt="" />`);
   const sources = ['app', 'src', 'components', 'pages', 'lib'].flatMap((d) => walk(root, d, { exts: ['.ts', '.tsx', '.js', '.jsx', '.css', '.scss'] }));
-  const idle = unused(root, [...pub, ...srcAssets], nameOf, sources, file);
+  const { idle, maybe } = unused(root, [...pub, ...srcAssets], nameOf, sources, file);
+  p.idle.push(...idle);
+  p.maybe.push(...maybe);
   if (idle.length) p.warnings.push(`Not used anywhere (${idle.length}): ${idle.slice(0, 10).join(', ')}${idle.length > 10 ? ', …' : ''}`);
 }
 
@@ -256,6 +274,7 @@ function checkAndroid(root: string, map: ProjectMap, p: Plan): void {
     const n = posix.basename(f).replace(/\.9\.png$|\.[^.]+$/, '');
     return !new RegExp(`R\\.drawable\\.${n}\\b`).test(kt) && !xml.includes(`@drawable/${n}`);
   });
+  p.idle.push(...idle);
   if (idle.length) p.warnings.push(`Drawables not used anywhere (${idle.length}): ${idle.slice(0, 10).join(', ')}`);
 }
 
@@ -263,9 +282,9 @@ function checkIos(p: Plan): void {
   p.summary.push('Xcode already generates typed names for asset catalog images and colors (Image(.logo), Color(.brand)) when "Generate Asset Symbols" is on (the default in new projects). Nothing to do.');
 }
 
-export async function planAssets(root: string, adapter: Adapter): Promise<ChangeSet> {
+async function plan(root: string, adapter: Adapter): Promise<Plan> {
   const { map } = await loadMap(root, adapter, loadConfig(root).conventions);
-  const p: Plan = { files: new Map(), summary: [], warnings: [] };
+  const p: Plan = { files: new Map(), summary: [], warnings: [], idle: [], maybe: [] };
   if (adapter.id === 'flutter') planFlutter(root, map, p);
   else if (adapter.id === 'react-native') planRn(root, map, p);
   else if (adapter.id === 'nextjs') planWeb(root, map, false, p);
@@ -273,6 +292,22 @@ export async function planAssets(root: string, adapter: Adapter): Promise<Change
   else if (adapter.id === 'android') checkAndroid(root, map, p);
   else if (adapter.id === 'ios') checkIos(p);
   else throw new ToolError('not_supported', `codz assets needs a framework adapter; this project uses the ${adapter.id} adapter.`);
+  return p;
+}
+
+/** Asset files no code uses, and those maybe used through a built path; none when the project has no asset folder. */
+export async function findUnusedAssets(root: string, adapter: Adapter): Promise<{ unused: string[]; maybe: string[] }> {
+  try {
+    const p = await plan(root, adapter);
+    return { unused: p.idle, maybe: p.maybe };
+  } catch (e) {
+    if (e instanceof ToolError && e.code === 'no_assets') return { unused: [], maybe: [] };
+    throw e;
+  }
+}
+
+export async function planAssets(root: string, adapter: Adapter): Promise<ChangeSet> {
+  const p = await plan(root, adapter);
   if (!p.files.size && (adapter.id === 'flutter' || adapter.id === 'react-native' || adapter.id === 'nextjs' || adapter.id === 'react')) p.summary.unshift('Asset names are up to date.');
   return buildChangeSet(root, 'assets', { files: p.files, summary: p.summary, warnings: p.warnings, generated: [] });
 }
