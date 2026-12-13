@@ -18,7 +18,7 @@ export function newId(): string {
   return `${stamp}-${randomBytes(3).toString('hex')}`;
 }
 
-function safePath(root: string, relPath: string): string {
+export function safePath(root: string, relPath: string): string {
   const abs = resolve(root, relPath);
   const r = resolve(root);
   if (abs !== r && !abs.startsWith(r + '/') && !abs.startsWith(r + '\\')) {

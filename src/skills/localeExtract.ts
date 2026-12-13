@@ -28,7 +28,7 @@ import { screenTestPath } from './screenTests.ts';
 type Style = 'arb' | 'getx' | 'next-intl' | 'i18next' | 'next-i18next' | 'android';
 
 /** One piece of text found in a file. */
-interface Found {
+export interface Found {
   file: string;
   /** Range in the file to replace (the whole string literal, or the JSX text). */
   start: number;
@@ -82,7 +82,7 @@ function readLiteral(text: string, i: number, lang: 'dart' | 'kt'): { end: numbe
   return { end, value, args };
 }
 
-function findDart(file: string, text: string): Found[] {
+export function findDart(file: string, text: string): Found[] {
   const masked = maskCode(text, 'dart');
   const out: Found[] = [];
   for (const m of masked.matchAll(/(?<![\w.$])Text\(\s*/g)) {
@@ -112,7 +112,7 @@ function findKotlin(file: string, text: string): Found[] {
 
 const JSX_ATTRS = ['placeholder', 'title', 'alt', 'aria-label', 'label', 'accessibilityLabel'];
 
-function findJsx(file: string, text: string): Found[] {
+export function findJsx(file: string, text: string): Found[] {
   const out: Found[] = [];
   // Text right before a closing tag: <p>Nothing here yet.</p>
   for (const m of text.matchAll(/>([^<>{}\n]*)<\//g)) {
@@ -160,7 +160,7 @@ function prefixOf(file: string): string {
   return camel(base) || 'app';
 }
 
-function slugOf(text: string): string {
+export function slugOf(text: string): string {
   const words = text.replace(/\{\w+\}/g, ' ').match(/[A-Za-z0-9]+/g) ?? [];
   return camel(words.slice(0, 4).join(' ')) || 'text';
 }
@@ -247,7 +247,7 @@ function componentAt(text: string, pos: number): { bodyOpen: number; async: bool
   return best;
 }
 
-function addTsImport(text: string, names: string[], from: string): string {
+export function addTsImport(text: string, names: string[], from: string): string {
   const existing = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*['"]${from.replace(/\//g, '\\/')}['"];?`).exec(text);
   const q = /from "/.test(text) && !/from '/.test(text) ? '"' : "'";
   const semi = /;[ \t]*$/m.test(text) ? ';' : '';
